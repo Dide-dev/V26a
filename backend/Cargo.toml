@@ -18,6 +18,7 @@ axum-extra = { version = "0.12", features = [
 bcrypt = "0.19"
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
+futures-util = "0.3.32"
 governor = "0.10"
 infer = "0.19"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1"] }
@@ -34,8 +35,11 @@ sqlx = { version = "0.8", default-features = false, features = [
     "chrono",
     "macros",
 ] }
+tempfile = "3.27"
 time = "0.3"
 tokio = { version = "1.52", default-features = false, features = ["rt-multi-thread"] }
+tokio-util = "0.7.20"
+tower = "0.5"
 tower_governor = { version = "0.8", features = ["axum"] }
 tower-http = { version = "0.7", features = ["fs", "trace"] }
 tracing = "0.1"
@@ -43,8 +47,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 utoipa = { version = "6.0.0", features = ["chrono"] }
 utoipa-swagger-ui = { version = "10.0.2", features = ["axum"] }
 utoipauto = "0.3.1"
-tower = "0.5"
 uuid = { version = "1.23", features = ["v4"] }
+zip = "9.9"
 
 [dev-dependencies]
 axum-test = { version = "20.1", features = ["ws"] }

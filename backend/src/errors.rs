@@ -103,7 +103,7 @@ pub enum ApiError {
     /// An error to return when a request is denied because a limit on the database memory
     /// disallows it.
     DatabaseMemoryCap,
-    /// An error to be return by `File::create` or `File::write_all` when it is unable to create or write to a file.
+    /// An error to be returned by `File::create` or `File::write_all` when it is unable to create or write to a file.
     FileWriteException,
     /// An error to return when hashing fails (on creating or verifying a hash).
     HashException,
@@ -113,12 +113,20 @@ pub enum ApiError {
     ImageAddFail,
     /// An exception to return when lettre fails on something unexpected.
     LettreException,
+    /// An exception to return when an exception occurs while building an `axum` response.
+    ResponseBuilderException,
     /// An exception to return when serde fails on something unexpected.
     SerdeException,
     /// An exception to be returned when lettre fails to send an e-mail.
     SmtpError,
+    /// An error to be returned when an error occurs while reading a temporary file.
+    TempfileReadException,
+    /// An error to be returned when an error occurs while writing a temporary file.
+    TempfileWriteException,
     /// An error to be returned by `jsonwebtoken` if the encoding of a token fails.
     TokenCreationException,
+    /// An error to be returned when an exception occurs during the creation or manipulation of a zip file.
+    ZipException,
 }
 
 impl From<sqlx::Error> for ApiError {
@@ -158,6 +166,20 @@ impl From<lettre::error::Error> for ApiError {
     fn from(error: lettre::error::Error) -> Self {
         tracing::error!("lettre generic error: {}", error);
         ApiError::LettreException
+    }
+}
+
+impl From<tempfile::PersistError> for ApiError {
+    fn from(error: tempfile::PersistError) -> Self {
+        tracing::error!("tempfile error: {}", error);
+        ApiError::TempfileWriteException
+    }
+}
+
+impl From<zip::result::ZipError> for ApiError {
+    fn from(error: zip::result::ZipError) -> Self {
+        tracing::error!("zip error: {}", error);
+        ApiError::ZipException
     }
 }
 
@@ -292,14 +314,26 @@ impl Display for ApiError {
                     "An unexpected error occurred while constructing an e-mail."
                 )
             }
+            ApiError::ResponseBuilderException => {
+                write!(f, "An unexpected error occurred during the http response creation.")
+            }
             ApiError::SerdeException => {
                 write!(f, "An unexpected (de)serialization error occurred.")
             }
             ApiError::SmtpError => {
                 write!(f, "An unexpected error occurred while sending an e-mail.")
             }
+            ApiError::TempfileReadException => {
+                write!(f, "An unexpected error occurred while reading a temporary file.")
+            }
+            ApiError::TempfileWriteException => {
+                write!(f, "An unexpected error occurred while writing a temporary file.")
+            }
             ApiError::TokenCreationException => {
                 write!(f, "An unexpected session creation error occurred.")
+            }
+            ApiError::ZipException => {
+                write!(f, "An unexpected zip error occurred.")
             }
         }
     }
@@ -352,7 +386,11 @@ impl ApiError {
             | ApiError::LettreException
             | ApiError::SerdeException
             | ApiError::SmtpError
-            | ApiError::TokenCreationException => StatusCode::INTERNAL_SERVER_ERROR,
+            | ApiError::ResponseBuilderException
+            | ApiError::TempfileReadException
+            | ApiError::TempfileWriteException
+            | ApiError::TokenCreationException
+            | ApiError::ZipException => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }
