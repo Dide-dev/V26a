@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n            SELECT 1 FROM lessons \n            WHERE \n                classroom_id = $1 AND \n                EXISTS (\n                    SELECT 1 FROM lesson_trees \n                    WHERE \n                        lesson_id = lessons.id AND \n                        tree_id = $2\n                    )\n            )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e721b2c777c6b68535dc0ead2d709feb33773f748f3d6c5db23732ebc706abfb"
+}

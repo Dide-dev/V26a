@@ -3,12 +3,12 @@
     Utrecht University within the Software Project course.
     © Copyright Utrecht University (Department of Information and Computing Sciences)
 */
-
 use crate::db::classrooms::{
-    add_classroom, add_lesson, generate_random_code, get_all_classrooms_from_owner_id,
-    get_classroom_count_from_owner_id, get_classroom_join_code_from_id,
-    get_classroom_metadata_from_id, get_classroom_owner_from_id,
-    get_lessons_with_tree_ids_from_classroom,
+    add_classroom, add_lesson, check_tree_in_classroom, generate_random_code,
+    get_all_classrooms_from_owner_id, get_classroom_count_from_owner_id,
+    get_classroom_join_code_from_id, get_classroom_metadata_from_id, get_classroom_owner_from_id,
+    get_lessons_with_tree_ids_from_classroom, retrieve_classroom_card_usage_by_tree,
+    retrieve_classroom_usage_sessions_by_tree,
 };
 use crate::errors::ApiError;
 use crate::get_connection;
@@ -19,12 +19,21 @@ use crate::structs::classrooms::{
 };
 use crate::structs::session::Session;
 use crate::structs::users::AccountType;
+use std::io::{self, Seek, SeekFrom};
 
 use crate::structs::pagination::OptionalPaginationOptions;
+use axum::body::Body;
 use axum::extract::Path;
+use axum::http::header;
+use axum::response::Response;
 use axum::{Extension, Json};
 use axum_extra::extract::Query;
 use sqlx::{PgExecutor, PgPool};
+use tempfile::NamedTempFile;
+use tokio::fs::File as TokioFile;
+use tokio_util::io::ReaderStream;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
 
 #[utoipa::path(
     post,
@@ -245,6 +254,96 @@ pub(super) async fn add_new_lesson(
     let id = add_lesson(get_connection!(db), &lesson_add_data, classroom_id).await?;
 
     Ok(Json(id))
+}
+
+#[utoipa::path(
+    get,
+    path = "/{classroom_id}/learning-analytics/{tree_id}",
+    context_path = "/api/v1/classrooms",
+    responses(
+        (status = 200, description = "Successfully retrieved learning analytics.", content_type = "application/zip"),
+        (status = 400, description = "Classroom with given id cannot be found, or no tree with given id can be found in classroom."),
+        (status = 401, description = ApiError::MissingAuthentication.to_string()),
+        (status = 403, description = ApiError::NoPermission.to_string()),
+        (status = 500, description = "Internal server error."),
+    ),
+    params(
+        ("session" = Session, Cookie),
+        ("classroom_id" = i32, Path),
+        ("tree_id" = i32, Path),
+    )
+)]
+pub(super) async fn retrieve_learning_analytics(
+    session: Session,
+    Extension(db): Extension<PgPool>,
+    Path((classroom_id, tree_id)): Path<(i32, i32)>,
+) -> Result<Response<Body>, ApiError> {
+    // Start a consistent and read-only database transaction.
+    let mut tx = db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+
+    verify_classroom_permissions(&mut *tx, classroom_id, &session).await?;
+    if !check_tree_in_classroom(&mut *tx, &classroom_id, &tree_id).await? {
+        return Err(ApiError::MissingTree(tree_id));
+    }
+
+    // Generate the CSV files.
+    let classroom_csv =
+        retrieve_classroom_usage_sessions_by_tree(&mut tx, classroom_id, &tree_id).await?;
+    let cards_csv = retrieve_classroom_card_usage_by_tree(&mut tx, classroom_id, &tree_id).await?;
+
+    tx.commit().await?;
+
+    // Create the ZIP archive.
+    let mut zip_tempfile = NamedTempFile::new().map_err(|_| ApiError::TempfileWriteException)?;
+
+    {
+        let mut zip = ZipWriter::new(zip_tempfile.as_file_mut());
+
+        zip.start_file("tree_sessions.csv", SimpleFileOptions::default())?;
+        let mut source = classroom_csv
+            .reopen()
+            .map_err(|_| ApiError::TempfileReadException)?;
+        source
+            .seek(SeekFrom::Start(0))
+            .map_err(|_| ApiError::TempfileReadException)?;
+        io::copy(&mut source, &mut zip).map_err(|_| ApiError::ZipException)?;
+
+        zip.start_file("cards_usages.csv", SimpleFileOptions::default())?;
+        let mut source = cards_csv
+            .reopen()
+            .map_err(|_| ApiError::TempfileReadException)?;
+        source
+            .seek(SeekFrom::Start(0))
+            .map_err(|_| ApiError::TempfileReadException)?;
+        io::copy(&mut source, &mut zip).map_err(|_| ApiError::ZipException)?;
+
+        zip.finish()?;
+    }
+
+    // Convert the ZIP temporary file into a Tokio-compatible file.
+    let mut std_file = zip_tempfile.into_file();
+    std_file
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| ApiError::TempfileReadException)?;
+    let file = TokioFile::from_std(std_file);
+
+    // Stream the ZIP to the client.
+    let body = Body::from_stream(ReaderStream::new(file));
+
+    let filename = format!("learning_analytics_classroom_{classroom_id}_tree_{tree_id}.zip");
+
+    let content_disposition = format!("attachment; filename=\"{filename}\"");
+
+    let response = Response::builder()
+        .header(header::CONTENT_TYPE, "application/zip")
+        .header(header::CONTENT_DISPOSITION, content_disposition)
+        .body(body)
+        .map_err(|_| ApiError::ResponseBuilderException)?;
+
+    Ok(response)
 }
 
 /// Checks whether the classroom exists and if it is owned by the user, or if the user is an admin.

@@ -3,7 +3,6 @@
     Utrecht University within the Software Project course.
     © Copyright Utrecht University (Department of Information and Computing Sciences)
 */
-
 use crate::db::trees::get_queried_list;
 use crate::errors::ApiError;
 use crate::structs::classrooms::{
@@ -13,8 +12,11 @@ use crate::structs::pagination::PaginationOptions;
 use crate::structs::session::{ClassroomSession, Session};
 use crate::structs::trees::TreeFilters;
 use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
 use rand::prelude::*;
 use sqlx::{Connection, PgConnection, PgExecutor, query, query_scalar};
+use std::io::Write;
+use tempfile::NamedTempFile;
 
 /// In a loop, generates a random join code consisting of 6 characters and checks if it already exists.
 ///
@@ -671,6 +673,30 @@ pub async fn get_classrooms_with_tree(
     Ok(classrooms)
 }
 
+pub async fn check_tree_in_classroom(
+    db: impl PgExecutor<'_>,
+    classroom_id: &i32,
+    tree_id: &i32,
+) -> Result<bool, ApiError> {
+    let in_classroom = query!(
+        "SELECT EXISTS (
+            SELECT 1 FROM lessons 
+            WHERE 
+                classroom_id = $1 AND 
+                EXISTS (
+                    SELECT 1 FROM lesson_trees 
+                    WHERE 
+                        lesson_id = lessons.id AND 
+                        tree_id = $2
+                    )
+            )",
+        classroom_id,
+        tree_id,
+    ).fetch_one(db).await.map(|r| r.exists.unwrap())?;
+    
+    Ok(in_classroom)
+}
+
 /// Create or update a usage session for a tree in any number of classrooms.
 ///
 /// # Arguments
@@ -714,6 +740,57 @@ pub async fn create_classroom_usage_sessions(
     .await?;
 
     Ok(())
+}
+
+/// Retrieve tree usage statistics by student as a CSV file.
+///
+/// # Arguments
+/// `db` - A [`PgConnection`] to the database.
+///
+/// `classroom_id` - The id of the classroom to retrieve for.
+///
+/// `tree_id` - The id of the tree to retrieve for.
+///
+/// # Returns
+/// A temporary CSV-file with `times_opened` and `first_opened_at` for each `student_id`.
+///
+/// # Errors
+/// May return a [`DatabaseException`](ApiError::DatabaseException) or
+/// a [`TempfileWriteException`](ApiError::TempfileWriteException) instead.
+pub async fn retrieve_classroom_usage_sessions_by_tree(
+    db: &mut PgConnection,
+    classroom_id: i32,
+    tree_id: &i32,
+) -> Result<NamedTempFile, ApiError> {
+    let sql = format!(
+        "
+        COPY (
+            SELECT
+                u.id_within_classroom AS student_id,
+                COALESCE(s.times_opened, 0) AS times_opened,
+                s.first_opened_at
+            FROM classroom_users u
+            LEFT JOIN classroom_tree_usage_sessions s
+                ON u.id_within_classroom = s.classroom_user_id
+                AND u.classroom_id = s.classroom_id
+                AND tree_id = {tree_id}
+            WHERE u.classroom_id = {classroom_id}
+            ORDER BY classroom_user_id
+        )
+        TO STDOUT WITH (FORMAT CSV, HEADER TRUE)
+        "
+    );
+
+    let mut stream = db.copy_out_raw(&sql).await?;
+
+    let mut file = NamedTempFile::new().map_err(|_| ApiError::TempfileWriteException)?;
+
+    while let Some(chunk) = stream.try_next().await? {
+        file.write_all(&chunk)
+            .map_err(|_| ApiError::TempfileWriteException)?;
+    }
+
+    Ok(file)
 }
 
 /// Record that a user opened a card, for classroom statistics.
@@ -765,6 +842,63 @@ pub async fn log_card_opened(
     .await?;
 
     Ok(())
+}
+
+/// Retrieve card usage statistics by student as a CSV file, for a specific tree.
+///
+/// # Arguments
+/// `db` - A [`PgConnection`] to the database.
+///
+/// `classroom_id` - The id of the classroom to retrieve for.
+///
+/// `tree_id` - The id of the tree to retrieve for.
+///
+/// # Returns
+/// A temporary CSV-file with `time_elapsed` for each combination of `student_id` and `card_id`.
+///
+/// # Errors
+/// May return a [`DatabaseException`](ApiError::DatabaseException) or
+/// a [`TempfileWriteException`](ApiError::TempfileWriteException) instead.
+pub async fn retrieve_classroom_card_usage_by_tree(
+    db: &mut PgConnection,
+    classroom_id: i32,
+    tree_id: &i32,
+) -> Result<NamedTempFile, ApiError> {
+    let sql = format!(
+        "
+        COPY (
+            SELECT
+                u.id_within_classroom AS student_id,
+                cards.id AS card_id,
+                EXTRACT ( EPOCH FROM (c.first_opened_at - t.first_opened_at)) AS seconds_elapsed
+            FROM cards
+            CROSS JOIN classroom_users u
+            LEFT JOIN classroom_cards_usages c
+                ON c.card_id = cards.id
+                AND c.classroom_user_id = u.id_within_classroom
+                AND c.classroom_id = u.classroom_id
+            LEFT JOIN classroom_tree_usage_sessions t
+                ON t.tree_id = cards.tree_id
+                AND t.classroom_user_id = u.id_within_classroom
+                AND t.classroom_id = u.classroom_id
+            WHERE u.classroom_id = {classroom_id}
+              AND cards.tree_id = {tree_id}
+            ORDER BY (u.id_within_classroom, cards.id)
+        )
+        TO STDOUT WITH (FORMAT CSV, HEADER TRUE)
+        "
+    );
+
+    let mut stream = db.copy_out_raw(&sql).await?;
+
+    let mut file = NamedTempFile::new().map_err(|_| ApiError::TempfileWriteException)?;
+
+    while let Some(chunk) = stream.try_next().await? {
+        file.write_all(&chunk)
+            .map_err(|_| ApiError::TempfileWriteException)?;
+    }
+
+    Ok(file)
 }
 
 #[cfg(test)]
