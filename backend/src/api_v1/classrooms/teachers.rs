@@ -15,12 +15,14 @@ use crate::get_connection;
 use crate::structs::Validated;
 use crate::structs::classrooms::{
     ClassroomAddData, ClassroomGeneratedData, ClassroomListResponse, ClassroomTeacherDashboardData,
-    LessonAddData,
+    ExportMetadata, FileMetadata, LessonAddData,
 };
 use crate::structs::session::Session;
 use crate::structs::users::AccountType;
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 
+use crate::db::cards::retrieve_full_card_data_of_tree;
+use crate::db::trees::retrieve_all_tree_data;
 use crate::structs::pagination::OptionalPaginationOptions;
 use axum::body::Body;
 use axum::extract::Path;
@@ -283,7 +285,12 @@ pub(super) async fn add_new_lesson(
 /// `tree_id` - The id in the classroom to retrieve.
 ///
 /// # Returns
-/// A zip containing the learning analytics in separate .csv-files.
+/// A zip containing:
+/// - `tree_sessions.csv` - General tree usage information per student.
+/// - `card_usages.csv` - Card-specific usage information per student/card-combination.
+/// - `cards.csv` - Information on content and position of each card in the tree.
+/// - `tree.csv` - Information of the tree.
+/// - `metadata.json` - Information on the scope, contents and semantics of the export.
 ///
 /// # Errors
 /// Returns [`MissingTree`](ApiError::MissingTree) if the tree does not exist in the classroom.
@@ -313,11 +320,32 @@ pub(super) async fn retrieve_learning_analytics(
     }
 
     // Generate the CSV files.
-    let classroom_csv =
+    let tree_sessions_csv =
         retrieve_classroom_usage_sessions_by_tree(&mut tx, classroom_id, &tree_id).await?;
-    let cards_csv = retrieve_classroom_card_usage_by_tree(&mut tx, classroom_id, &tree_id).await?;
+    let card_usages_csv =
+        retrieve_classroom_card_usage_by_tree(&mut tx, classroom_id, &tree_id).await?;
+    let cards_csv = retrieve_full_card_data_of_tree(&mut tx, tree_id).await?;
+    let tree_csv = retrieve_all_tree_data(&mut tx, &tree_id).await?;
 
     tx.commit().await?;
+
+    // Construct a metadata file.
+    let metadata = get_classroom_export_metadata(classroom_id, tree_id);
+
+    let metadata_file = NamedTempFile::new().map_err(|_| ApiError::TempfileWriteException)?;
+
+    let mut writer = BufWriter::new(metadata_file);
+
+    serde_json::to_writer_pretty(&mut writer, &metadata)
+        .map_err(|_| ApiError::TempfileWriteException)?;
+
+    writer
+        .flush()
+        .map_err(|_| ApiError::TempfileWriteException)?;
+
+    let metadata_file = writer
+        .into_inner()
+        .map_err(|_| ApiError::TempfileWriteException)?;
 
     // Create the ZIP archive.
     let mut zip_tempfile = NamedTempFile::new().map_err(|_| ApiError::TempfileWriteException)?;
@@ -325,8 +353,11 @@ pub(super) async fn retrieve_learning_analytics(
     {
         let mut zip = ZipWriter::new(zip_tempfile.as_file_mut());
 
-        add_tempfile_to_zip(&mut zip, "tree_sessions.csv", &classroom_csv)?;
-        add_tempfile_to_zip(&mut zip, "cards_usages.csv", &cards_csv)?;
+        add_tempfile_to_zip(&mut zip, "tree_sessions.csv", &tree_sessions_csv)?;
+        add_tempfile_to_zip(&mut zip, "card_usages.csv", &card_usages_csv)?;
+        add_tempfile_to_zip(&mut zip, "cards.csv", &cards_csv)?;
+        add_tempfile_to_zip(&mut zip, "tree.csv", &tree_csv)?;
+        add_tempfile_to_zip(&mut zip, "metadata.json", &metadata_file)?;
 
         zip.finish()?;
     }
@@ -352,6 +383,68 @@ pub(super) async fn retrieve_learning_analytics(
         .map_err(|_| ApiError::ResponseBuilderException)?;
 
     Ok(response)
+}
+
+/// Get an [`ExportMetadata`], containing the metadata for the classroom learning analytics export
+/// for a single tree.
+fn get_classroom_export_metadata(classroom_id: i32, tree_id: i32) -> ExportMetadata {
+    let mut metadata = ExportMetadata::new(classroom_id, tree_id);
+
+    metadata
+        .add_file(
+            "tree_sessions.csv",
+            FileMetadata::new(
+                "Tree usage information for students in the classroom.",
+                "One row per eligible student.",
+            )
+                .add_column("student_id", "integer", "Pseudonymous identifier of the student within the classroom.")
+                .add_column("times_opened", "integer", "Total number of recorded times the student opened the tree. 0 if student never opened the tree.")
+                .add_column("first_opened_at", "timestamp", "Timestamp of the student's first recorded opening of the tree. Null if student never opened the tree.")
+                .clone(),
+        )
+        .add_file(
+            "card_usages.csv",
+            FileMetadata::new(
+                "Card usage information for students and cards belonging to the exported tree.",
+                "One row per student/card combination.",
+            )
+                .add_column("student_id", "integer", "Pseudonymous identifier of the student within the classroom.")
+                .add_column("card_id", "integer", "Unique identifier of the card.")
+                .add_column("seconds_elapsed", "number", "Elapsed seconds between the student's first tree opening and first card opening.")
+                .clone()
+        )
+        .add_file(
+            "cards.csv",
+            FileMetadata::new(
+                "Card information and their positions within the tree.",
+                "One row per card in the tree.",
+            )
+                .add_column("card_id", "integer", "Unique identifier of the card.")
+                .add_column("tree_id", "integer", "Unique identifier of tree containing the card.")
+                .add_column("position", "string", "Hierarchical position of the card within the tree. For example, 3.1 identifies the first card of the third root branch, and 3.1.2 the second child of that card.")
+                .add_column("front", "string", "Text displayed on before the card is opened.")
+                .add_column("back", "string", "Text displayed once the card is opened.")
+                .clone()
+        )
+        .add_file(
+            "tree.csv",
+            FileMetadata::new(
+                "Tree information.",
+                "One row.",
+            )
+                .add_column("tree_id", "integer", "Unique identifier of the tree.")
+                .add_column("title", "string", "Title of the tree.")
+                .add_column("description", "string", "Short description of the tree.")
+                .add_column("assignment", "string", "Full assignment text.")
+                .add_column("language", "string", "Name of the language of the tree.")
+                .add_column("subject", "string", "Name of the (school) subject the tree is related to. May be null if no subject is attached to the tree.")
+                .add_column("book_isbn", "integer", "ISBN of the book the tree is related to. May be null if no book is attached to the tree.")
+                .add_column("created_at", "timestamp", "Timestamp of when the tree was first created.")
+                .add_column("last_modified", "timestamp", "Timestamp of when the tree was last modified.")
+                .clone()
+        );
+
+    metadata
 }
 
 /// Helper function that adds a [`NamedTempFile`] to a [`ZipWriter`].

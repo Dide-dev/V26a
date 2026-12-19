@@ -47,6 +47,6 @@ pub fn classrooms() -> Router<ArcState> {
         )
         .route(
             "/{classroom_id}/learning-analytics/{tree_id}",
-            get(teachers::retrieve_learning_analytics)
+            get(teachers::retrieve_learning_analytics),
         )
 }

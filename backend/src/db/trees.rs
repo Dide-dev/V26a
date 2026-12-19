@@ -16,9 +16,12 @@ use crate::{
     },
 };
 use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
 use sqlx::query_builder::Separated;
 use sqlx::{Acquire, PgConnection, PgExecutor, Postgres, QueryBuilder, query, query_as};
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use tempfile::NamedTempFile;
 
 /// Check whether a subject with the given id exists.
 ///
@@ -658,6 +661,65 @@ pub async fn db_get_tree_all_data(
     };
 
     Ok(Some((tree_metadata, tree_structure)))
+}
+
+/// Retrieve all tree data as a CSV-file.
+///
+/// # Arguments
+/// `db` - A [`PgConnection`] to the database.
+///
+/// `tree_id` - Tree to retrieve data from.
+///
+/// # Returns
+/// A temporary CSV-file with `tree_id`, `title`, `description`, `assignment`, `language`, `subject`,
+/// `book_isbn`, `created_at` & `last_modified` columns.
+///
+/// # Errors
+/// Will return a [`DatabaseException`](ApiError::DatabaseException) if no tree with `tree_id` exists.
+///
+/// May return a [`DatabaseException`](ApiError::DatabaseException) or [`TempfileWriteException`](ApiError::TempfileWriteException) instead.
+pub async fn retrieve_all_tree_data(
+    db: &mut PgConnection,
+    tree_id: &i32,
+) -> Result<NamedTempFile, ApiError> {
+    let sql = format!(
+        "
+        COPY (
+            SELECT
+                t.id AS tree_id,
+                title,
+                description,
+                assignment_text AS assignment,
+                l.name AS language,
+                COALESCE(s.name, '') AS subject,
+                book_isbn,
+                created_at,
+                last_modified
+            FROM trees t
+
+            LEFT JOIN languages l ON t.language_code = l.code
+            LEFT JOIN subjects s ON t.subject_id = s.id
+
+            WHERE t.id = {tree_id}
+        )
+        TO STDOUT WITH (FORMAT CSV, HEADER TRUE)
+        "
+    );
+
+    let mut stream = db.copy_out_raw(&sql).await?;
+
+    let mut file = NamedTempFile::new().map_err(|_| ApiError::TempfileWriteException)?;
+
+    // Write an explicit UTF-8 encoding BOM.
+    file.write_all(b"\xEF\xBB\xBF")
+        .map_err(|_| ApiError::TempfileWriteException)?;
+
+    while let Some(chunk) = stream.try_next().await? {
+        file.write_all(&chunk)
+            .map_err(|_| ApiError::TempfileWriteException)?;
+    }
+
+    Ok(file)
 }
 
 /// Get the id of the owner of the tree.

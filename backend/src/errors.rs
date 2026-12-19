@@ -315,7 +315,10 @@ impl Display for ApiError {
                 )
             }
             ApiError::ResponseBuilderException => {
-                write!(f, "An unexpected error occurred during the http response creation.")
+                write!(
+                    f,
+                    "An unexpected error occurred during the http response creation."
+                )
             }
             ApiError::SerdeException => {
                 write!(f, "An unexpected (de)serialization error occurred.")
@@ -324,10 +327,16 @@ impl Display for ApiError {
                 write!(f, "An unexpected error occurred while sending an e-mail.")
             }
             ApiError::TempfileReadException => {
-                write!(f, "An unexpected error occurred while reading a temporary file.")
+                write!(
+                    f,
+                    "An unexpected error occurred while reading a temporary file."
+                )
             }
             ApiError::TempfileWriteException => {
-                write!(f, "An unexpected error occurred while writing a temporary file.")
+                write!(
+                    f,
+                    "An unexpected error occurred while writing a temporary file."
+                )
             }
             ApiError::TokenCreationException => {
                 write!(f, "An unexpected session creation error occurred.")
