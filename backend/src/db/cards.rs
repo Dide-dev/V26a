@@ -4,10 +4,13 @@
     © Copyright Utrecht University (Department of Information and Computing Sciences)
 */
 
+use crate::db::trees::db_get_tree_all_data;
 use crate::errors::ApiError;
 use crate::structs::cards::CardData;
 use sqlx::{PgConnection, PgExecutor, query, query_as};
 use std::collections::BTreeMap;
+use std::io::Write;
+use tempfile::NamedTempFile;
 
 /// Add a new card to the database.
 ///
@@ -190,6 +193,76 @@ pub async fn get_tree_cards(
             )
         })
         .collect())
+}
+
+/// Struct used for retrieving full card data into csv-file.
+#[derive(serde::Serialize)]
+struct CardExportRow {
+    card_id: i32,
+    tree_id: i32,
+    position: String,
+    front: String,
+    back: String,
+}
+
+/// Retrieve all card data as a CSV file, for a specific tree.
+///
+/// # Arguments
+/// `db` - A [`PgConnection`] to the database.
+///
+/// `tree_id` - The id of the tree to retrieve data from.
+///
+/// # Returns
+/// A temporary CSV-file with `tree_id`, `position`, `front` and `back` columns for each `card_id` found in the tree.
+///
+/// # Errors
+/// Returns [`MissingTree`](ApiError::MissingTree) if no tree with given `tree_id` exists.
+///
+/// May return a [`DatabaseException`](ApiError::DatabaseException), [`TempfileReadException`](ApiError::TempfileReadException)
+/// or [`TempfileWriteException`](ApiError::TempfileWriteException) instead.
+pub async fn retrieve_full_card_data_of_tree(
+    db: &mut PgConnection,
+    tree_id: i32,
+) -> Result<NamedTempFile, ApiError> {
+    let Some((_, structure)) = db_get_tree_all_data(&mut *db, tree_id).await? else {
+        return Err(ApiError::MissingTree(tree_id));
+    };
+
+    let card_positions = structure.flatten_with_position();
+
+    let cards = get_tree_cards(&mut *db, tree_id).await?;
+
+    let mut file = NamedTempFile::new().map_err(|_| ApiError::TempfileWriteException)?;
+
+    // Write an explicit UTF-8 encoding BOM.
+    file.write_all(b"\xEF\xBB\xBF")
+        .map_err(|_| ApiError::TempfileWriteException)?;
+
+    let mut writer = csv::Writer::from_writer(file);
+
+    for (card_id, card_data) in cards {
+        let row = CardExportRow {
+            card_id,
+            tree_id,
+            position: card_positions[&card_id].clone(),
+            front: card_data.front,
+            back: card_data.back,
+        };
+
+        writer
+            .serialize(row)
+            .map_err(|_| ApiError::TempfileWriteException)?;
+    }
+
+    writer
+        .flush()
+        .map_err(|_| ApiError::TempfileWriteException)?;
+
+    let file = writer
+        .into_inner()
+        .map_err(|_| ApiError::TempfileReadException)?;
+
+    Ok(file)
 }
 
 /// Retrieves a single card from the cards database, if the card exists.
