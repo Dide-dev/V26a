@@ -22,7 +22,7 @@ use crate::structs::users::AccountType;
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 
 use crate::db::cards::retrieve_full_card_data_of_tree;
-use crate::db::trees::retrieve_all_tree_data;
+use crate::db::trees::{retrieve_all_tree_data, verify_tree_accessible_by_user};
 use crate::structs::pagination::OptionalPaginationOptions;
 use axum::body::Body;
 use axum::extract::Path;
@@ -314,10 +314,12 @@ pub(super) async fn retrieve_learning_analytics(
         .execute(&mut *tx)
         .await?;
 
+    // Check if the user has permissions to moderate the classroom and to view the tree.
     verify_classroom_permissions(&mut *tx, classroom_id, &session).await?;
     if !check_tree_in_classroom(&mut *tx, &classroom_id, &tree_id).await? {
         return Err(ApiError::MissingTree(tree_id));
     }
+    verify_tree_accessible_by_user(&mut tx, tree_id, Some(&session)).await?;
 
     // Generate the CSV files.
     let tree_sessions_csv =
