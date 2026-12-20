@@ -171,7 +171,6 @@
                     bind:expanded={entriesExpanded[i]}
                     {linkToEditor}
                     {handleDelete}
-                    usedForClassroom={false}
                 />
             {/each}
         </div>

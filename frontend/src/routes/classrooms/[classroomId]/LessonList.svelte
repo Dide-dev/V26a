@@ -8,14 +8,19 @@
     import { Accordion, AccordionItem } from 'flowbite-svelte';
     import TreeListEntry from '$lib/lists/TreeListEntry.svelte';
     import AddTree from './AddTree.svelte';
-    import { type LessonWithTrees } from '$lib/api-wrapper/classrooms';
+    import { type ClassroomMetaData, type LessonWithTrees } from '$lib/api-wrapper/classrooms';
 
     let {
         lessons,
         isTeacher,
-        onTreeAdded
-    }: { lessons: LessonWithTrees[]; isTeacher: boolean; onTreeAdded: () => Promise<void> } =
-        $props();
+        onTreeAdded,
+        classroomMetadata
+    }: {
+        lessons: LessonWithTrees[];
+        isTeacher: boolean;
+        onTreeAdded: () => Promise<void>;
+        classroomMetadata: ClassroomMetaData;
+    } = $props();
 
     function handleDelete() {}
 </script>
@@ -49,7 +54,7 @@
                     expanded={false}
                     linkToEditor={false}
                     {handleDelete}
-                    usedForClassroom={true}
+                    {classroomMetadata}
                 />
             {/each}
         </AccordionItem>

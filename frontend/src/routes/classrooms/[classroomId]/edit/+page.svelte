@@ -82,6 +82,7 @@
                     lessons={classroomTeacherDashboardData.lessons}
                     isTeacher={true}
                     onTreeAdded={reloadDashboard}
+                    classroomMetadata={classroomTeacherDashboardData.metadata}
                 />
             </div>
 
