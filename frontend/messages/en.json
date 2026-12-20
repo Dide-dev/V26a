@@ -181,6 +181,7 @@
     "colophon": "Colophon",
     "otherProjects": "Other projects",
     "apiDocs": "API documentation",
+    "github": "Source code",
     "uploadImage": "Upload image",
     "requiredPlaceholder": "{value} (required)",
     "optionalPlaceholder": "{value} (optional)",
