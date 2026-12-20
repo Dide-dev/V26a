@@ -19,6 +19,7 @@
         ArrowUpRightFromSquareOutline,
         BookOutline,
         ChalkboardOutline,
+        DownloadOutline,
         EditOutline,
         FileCloneOutline,
         LanguageOutline,
@@ -32,6 +33,10 @@
     import { getUserInfo } from '$lib/api-wrapper/sessions';
     import { duplicateThisTree } from '$lib/treePage';
     import Popup from '$lib/Popup.svelte';
+    import {
+        type ClassroomMetaData,
+        exportLearningAnalyticsHref
+    } from '$lib/api-wrapper/classrooms';
 
     let timeFormat = new Intl.DateTimeFormat(timeFormatString);
     let userInfo = $state(getUserInfo());
@@ -41,13 +46,14 @@
         expanded = $bindable(),
         linkToEditor,
         handleDelete,
-        usedForClassroom
+        classroomMetadata
     }: {
         tree: TreeMetadata;
         expanded: boolean;
         linkToEditor: boolean;
         handleDelete: () => void;
-        usedForClassroom: boolean;
+        /** Optional field with the metadata of the classroom, if displayed as part of a classroom dashboard. */
+        classroomMetadata?: ClassroomMetaData;
     } = $props();
 
     let deleteConfirmation = $state(false);
@@ -124,7 +130,7 @@
                         <FileCloneOutline class="mb-1 h-5 w-5 shrink-0" />
                     </button>
                 {/if}
-                {#if !usedForClassroom}
+                {#if classroomMetadata === undefined}
                     {#if userInfo?.userId === tree.genData.ownerId || userInfo?.accountType === 'admin'}
                         <button
                             onclick={askDeleteConfirmation}
@@ -135,6 +141,16 @@
                             <TrashBinSolid class="mb-1 h-5 w-5 shrink-0" />
                         </button>
                     {/if}
+                {/if}
+                {#if classroomMetadata !== undefined && classroomMetadata.ownerId === userInfo?.userId}
+                    <a
+                        href={exportLearningAnalyticsHref(classroomMetadata!.id, tree.genData.id)}
+                        aria-label="download"
+                        target="_blank"
+                        title={m.downloadLearningAnalytics()}
+                    >
+                        <DownloadOutline class="mb-1 h-5 w-5 shrink-0" />
+                    </a>
                 {/if}
                 <span class="flex-auto grow-100"></span>
             </span>
