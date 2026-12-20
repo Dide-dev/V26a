@@ -116,6 +116,24 @@ impl TreeStructure {
         self.root_nodes.iter().flat_map(RootNode::flatten).collect()
     }
 
+    /// Retrieve the card id's in the tree, with attached position strings.
+    ///
+    /// # Returns
+    /// A [`String`] containing the position of each card in the tree, by `card_id`.
+    ///
+    /// Positions are constructed as follows:
+    /// - Root nodes are labeled in the order they appear in the tree, starting from `1`.
+    /// - Child nodes append their relative position at the end of this prefix.
+    ///   The second child of the third root node would therefore be labeled as `3.2`, and the first
+    ///   child of that node as `3.2.1`.
+    pub fn flatten_with_position(&self) -> BTreeMap<i32, String> {
+        self.root_nodes
+            .iter()
+            .enumerate()
+            .flat_map(|(i, node)| RootNode::flatten_with_position(node, &format!("{}", i + 1)))
+            .collect()
+    }
+
     /// Check whether a tree structure contains no cards.
     ///
     /// # Returns
@@ -140,6 +158,16 @@ impl RootNode {
     /// The `card_id` of each [`Node`] in the children of this root as a [`Vec<i32>`].
     fn flatten(&self) -> Vec<i32> {
         self.children.iter().flat_map(Node::flatten).collect()
+    }
+
+    fn flatten_with_position(&self, prefix: &str) -> BTreeMap<i32, String> {
+        self.children
+            .iter()
+            .enumerate()
+            .flat_map(|(i, node)| {
+                Node::flatten_with_position(node, format!("{}.{}", prefix, i + 1))
+            })
+            .collect()
     }
 }
 
@@ -215,6 +243,21 @@ impl Node {
         child_ids.push(self.card_id);
 
         child_ids
+    }
+
+    fn flatten_with_position(&self, prefix: String) -> BTreeMap<i32, String> {
+        let mut child_positions: BTreeMap<i32, String> = self
+            .children
+            .iter()
+            .enumerate()
+            .flat_map(|(i, node)| {
+                Node::flatten_with_position(node, format!("{}.{}", prefix, i + 1))
+            })
+            .collect();
+
+        child_positions.insert(self.card_id, prefix);
+
+        child_positions
     }
 }
 
@@ -548,6 +591,12 @@ pub struct TreeFilters {
     pub editable: bool,
 
     pub lesson_id: Option<i32>,
+}
+
+#[derive(serde::Deserialize, ToSchema, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenCardRecordQuery {
+    pub timestamp: DateTime<Utc>,
 }
 
 #[cfg(test)]

@@ -228,6 +228,12 @@
             localized: false
         }),
         new FooterLink({
+            href: 'https://github.com/Dide-dev/V26a',
+            text: m.github(),
+            target: '_blank',
+            localized: false
+        }),
+        new FooterLink({
             href: 'https://softwareprojecten.sites.uu.nl/',
             text: m.otherProjects(),
             target: '_blank',

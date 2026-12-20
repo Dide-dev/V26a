@@ -8,7 +8,7 @@ import { apiCallGet, apiCallPost } from '$lib/api-wrapper/index';
 import type { UserId } from './users';
 import type { LessonId } from '$lib/api-wrapper/lessons';
 import type { Option } from '$lib/api-wrapper/types';
-import type { TreeMetadata } from '$lib/api-wrapper/trees';
+import type { TreeId, TreeMetadata } from '$lib/api-wrapper/trees';
 import { getPaginationParams, type PaginationOptions } from '$lib/pagination';
 
 const prefix = 'classrooms';
@@ -141,6 +141,11 @@ export function getClassroomStudentDashboard(
     classroomId: ClassroomId
 ): Promise<ClassroomStudentDashboardData> {
     return apiCallGetClassroom(`/${classroomId}/student/dashboard`);
+}
+
+/** Return the href to download the learning analytics for some tree in some classroom. */
+export function exportLearningAnalyticsHref(classroomId: ClassroomId, treeId: TreeId): string {
+    return `/api/v1/${prefix}/${classroomId}/learning-analytics/${treeId}`;
 }
 
 /** Add a lesson to a classroom in the database */

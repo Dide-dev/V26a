@@ -13,6 +13,7 @@ use crate::structs::session::ClassroomSession;
 use crate::structs::trees::TreeMetadata;
 use sqlx::FromRow;
 use sqlx::types::chrono::{DateTime, Utc};
+use std::collections::HashMap;
 use utoipa::ToSchema;
 
 /// The basic data of the classroom that is filled in by the user.
@@ -197,4 +198,105 @@ pub struct LessonWithTrees {
     pub metadata: LessonMetaData,
     /// The collection of tree metadata's in the lesson.
     pub trees: Vec<TreeMetadata>,
+}
+
+// ----             ----
+// -- Export metadata --
+// ----             ----
+
+#[derive(serde::Serialize)]
+pub struct ExportMetadata {
+    pub export_version: String,
+    pub generated_at: DateTime<Utc>,
+    pub scope: ExportScope,
+    pub files: HashMap<String, FileMetadata>,
+    pub interpretation_notes: Vec<String>,
+}
+
+impl ExportMetadata {
+    pub fn new(classroom_id: i32, tree_id: i32) -> Self {
+        Self {
+            export_version: "1.0".to_owned(),
+            generated_at: Utc::now(),
+            scope: ExportScope::new(classroom_id, tree_id),
+            files: HashMap::new(),
+            interpretation_notes: vec![
+                "Timestamps are expressed in UTC using ISO 8601 format.".to_owned(),
+                "Student identifiers are pseudonymous and only meaningful within their classroom.".to_owned(),
+                "Usage records represent aggregated information and do not provide a complete event history.".to_owned(),
+                "Card text represents the card content at the time of export. Historical versions of card content are not available.".to_owned()
+            ],
+        }
+    }
+
+    pub fn add_file(&mut self, filename: &str, file: FileMetadata) -> &mut Self {
+        self.files.insert(filename.to_owned(), file);
+
+        self
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct ExportScope {
+    pub classroom_id: i32,
+    pub tree_id: i32,
+    pub description: String,
+}
+
+impl ExportScope {
+    pub fn new(classroom_id: i32, tree_id: i32) -> Self {
+        Self {
+            classroom_id,
+            tree_id,
+            description: "Leaning analytics export for a single tree within a classroom. Only contains usage information from students in classroom."
+                .to_owned(),
+        }
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct FileMetadata {
+    pub description: String,
+    pub row_granularity: String,
+    pub columns: HashMap<String, ColumnMetadata>,
+}
+
+impl FileMetadata {
+    pub fn new(description: &str, row_granularity: &str) -> Self {
+        Self {
+            description: description.to_owned(),
+            row_granularity: row_granularity.to_owned(),
+            columns: HashMap::new(),
+        }
+    }
+
+    pub fn add_column(
+        &mut self,
+        column_name: &str,
+        data_type: &str,
+        description: &str,
+    ) -> &mut Self {
+        self.columns.insert(
+            column_name.to_owned(),
+            ColumnMetadata::new(data_type, description),
+        );
+
+        self
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct ColumnMetadata {
+    #[serde(rename = "type")]
+    pub data_type: String,
+    pub description: String,
+}
+
+impl ColumnMetadata {
+    pub fn new(data_type: &str, description: &str) -> Self {
+        Self {
+            data_type: data_type.to_owned(),
+            description: description.to_owned(),
+        }
+    }
 }
