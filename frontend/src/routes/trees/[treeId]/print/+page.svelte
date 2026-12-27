@@ -64,18 +64,22 @@
         menu.lastState = 'info';
     }
 
-    let postItSizeFreeRange = $state(false);
-    let postItSizeStatus = $state(1);
-
-    function getPostItSize() {
-        if (!postItSizeFreeRange && postItSizeStatus >= defaultPostItSizes.length) {
-            return new PostItSize({});
-        }
-
-        return postItSizeFreeRange
-            ? new PostItSize({ width: postItSizeStatus, height: postItSizeStatus })
-            : defaultPostItSizes[postItSizeStatus];
-    }
+    let postItStatus = $state({
+        freeRange: false,
+        separateDimensions: false
+    });
+    /** The selected preset post-it size. */
+    let postItPreset = $state(1);
+    /** The free-range post-it dimensions. */
+    let postItFreeRange = $state({ width: 76, height: 76 });
+    /** The active post-it size. */
+    let postItDimensions: PostItSize = $derived(
+        postItStatus.freeRange
+            ? postItStatus.separateDimensions
+                ? new PostItSize(postItFreeRange)
+                : new PostItSize({ width: postItFreeRange.width, height: postItFreeRange.width })
+            : defaultPostItSizes[postItPreset]
+    );
 
     const uiState = getUIState();
 
@@ -103,97 +107,8 @@
                     class="title-grid w-full"
                     style="--options-row-height: {menuFraction.current}fr"
                 >
-                    <div class="flex gap-1">
-                        <div class="flex flex-col justify-center">
-                            <a
-                                onclick={() => {
-                                    uiState.minimize();
-                                }}
-                                href={appLink(`/trees/${tree!.metadata.genData.id}`)}
-                                aria-label="return"
-                                class:cursor-pointer={true}
-                                class="page__title mt-3"
-                                title={m.return()}
-                            >
-                                <ArrowLeftOutline class="shrink-0 h-7 w-7" />
-                            </a>
-                        </div>
-                        <h1 class="page__title mt-0">{tree?.metadata.data.title}</h1>
-                        <div class="flex flex-col justify-center">
-                            <button
-                                onclick={openOptions}
-                                aria-label="return"
-                                class:cursor-pointer={true}
-                                class="page__title mt-3"
-                                title={m.options()}
-                            >
-                                <AdjustmentsHorizontalOutline class="shrink-0 h-7 w-7" />
-                            </button>
-                        </div>
-                        <div class="flex flex-col justify-center">
-                            <button
-                                onclick={openInfo}
-                                aria-label="return"
-                                class:cursor-pointer={true}
-                                class="page__title mt-3"
-                                title={m.information()}
-                            >
-                                <InfoCircleOutline class="shrink-0 h-7 w-7" />
-                            </button>
-                        </div>
-                    </div>
-                    <div class="overflow-y-hidden overflow-x-auto">
-                        <form
-                            class={[
-                                menu.state === '' && menuFraction.current === 0 && 'hidden',
-                                'flex flex-col pl-1.5 from-white to-neutral-50 bg-linear-180 mb-2 rounded-b-md border-neutral-200 border-2 border-t-0'
-                            ]}
-                        >
-                            {#if menu.state === 'options' || (menu.state === '' && menu.lastState === 'options')}
-                                <div class="checkbox__container">
-                                    <input
-                                        type="checkbox"
-                                        id="free-range-checkbox"
-                                        class="input__checkbox"
-                                        bind:checked={postItSizeFreeRange}
-                                        onchange={() => {
-                                            console.log('dit werkt!');
-                                            if (postItSizeFreeRange) {
-                                                postItSizeStatus =
-                                                    defaultPostItSizes[postItSizeStatus].width;
-                                            } else {
-                                                postItSizeStatus = 1;
-                                            }
-                                        }}
-                                    />
-                                    <label for="free-range-checkbox"
-                                        >{m.postItPresetCheckbox()}</label
-                                    >
-                                </div>
-                                <div class="input__container">
-                                    <label for="card-width-slider">
-                                        {m.postItSize()}: {getPostItSize()}
-                                    </label>
-                                    <input
-                                        type="range"
-                                        id="card-width-slider"
-                                        min={postItSizeFreeRange ? 30 : 0}
-                                        max={postItSizeFreeRange
-                                            ? 150
-                                            : defaultPostItSizes.length - 1}
-                                        class="accent-tree-700 w-1/2"
-                                        bind:value={postItSizeStatus}
-                                    />
-                                </div>
-                            {:else if menu.state === 'info' || (menu.state === '' && menu.lastState === 'info')}
-                                <p class="pb-1.5">
-                                    {m.printScreenInfo1()}
-                                    <Kbd>Ctrl</Kbd> + <Kbd>P</Kbd>
-                                    {m.printScreenInfo2()}
-                                </p>
-                            {/if}
-                        </form>
-                    </div>
+                    {@render title()}
+                    {@render dropdownMenu()}
                 </div>
             {/snippet}
         </TreeInformation>
@@ -208,7 +123,7 @@
                     node={root}
                     cards={tree.cards}
                     color={branchColors[i % branchColors.length]}
-                    cardSize={getPostItSize()}
+                    cardSize={postItDimensions}
                 />
             {/each}
         </div>
@@ -224,6 +139,126 @@
     }}
 />
 
+{#snippet title()}
+    <div class="flex gap-1">
+        <div class="flex flex-col justify-center">
+            <a
+                onclick={() => {
+                    uiState.minimize();
+                }}
+                href={appLink(`/trees/${tree!.metadata.genData.id}`)}
+                aria-label="return"
+                class:cursor-pointer={true}
+                class="page__title mt-3"
+                title={m.return()}
+            >
+                <ArrowLeftOutline class="shrink-0 h-7 w-7" />
+            </a>
+        </div>
+        <h1 class="page__title mt-0">{tree?.metadata.data.title}</h1>
+        <div class="flex flex-col justify-center">
+            <button
+                onclick={openOptions}
+                aria-label="return"
+                class:cursor-pointer={true}
+                class="page__title mt-3"
+                title={m.options()}
+            >
+                <AdjustmentsHorizontalOutline class="shrink-0 h-7 w-7" />
+            </button>
+        </div>
+        <div class="flex flex-col justify-center">
+            <button
+                onclick={openInfo}
+                aria-label="return"
+                class:cursor-pointer={true}
+                class="page__title mt-3"
+                title={m.information()}
+            >
+                <InfoCircleOutline class="shrink-0 h-7 w-7" />
+            </button>
+        </div>
+    </div>
+{/snippet}
+
+{#snippet dropdownMenu()}
+    <div class="overflow-y-hidden overflow-x-auto">
+        <form
+            class={[
+                menu.state === '' && menuFraction.current === 0 && 'hidden',
+                'flex flex-col pl-1.5 from-white to-neutral-50 bg-linear-180 mb-2 rounded-b-md border-neutral-200 border-2 border-t-0'
+            ]}
+        >
+            {#if menu.state === 'options' || (menu.state === '' && menu.lastState === 'options')}
+                <div class="checkbox__container">
+                    <input
+                        type="checkbox"
+                        id="free-range-checkbox"
+                        class="input__checkbox"
+                        bind:checked={postItStatus.freeRange}
+                    />
+                    <label for="free-range-checkbox">
+                        {m.postItPresetCheckbox()}
+                    </label>
+                </div>
+                <div class={['checkbox__container', !postItStatus.freeRange && 'hidden']}>
+                    <input
+                        type="checkbox"
+                        id="separate-dimensions-checkbox"
+                        class="input__checkbox"
+                        bind:checked={postItStatus.separateDimensions}
+                    />
+                    <label for="separate-dimensions-checkbox">
+                        {m.postItSeparateDimensionsCheckbox()}
+                    </label>
+                </div>
+                <div class="input__container">
+                    <label for="card-width-slider">
+                        {m.postItSize()}: {postItDimensions}
+                    </label>
+                    <input
+                        type="range"
+                        id="card-preset-slider"
+                        min={0}
+                        max={defaultPostItSizes.length - 1}
+                        class={['accent-tree-700 w-1/2', postItStatus.freeRange && 'hidden']}
+                        bind:value={postItPreset}
+                        title={m.setDimensions()}
+                    />
+                    <input
+                        type="range"
+                        id="card-width-slider"
+                        min={30}
+                        max={150}
+                        class={['accent-tree-700 w-1/2', !postItStatus.freeRange && 'hidden']}
+                        bind:value={postItFreeRange.width}
+                        title={postItStatus.separateDimensions ? m.setWidth() : m.setDimensions()}
+                    />
+                    <input
+                        type="range"
+                        id="card-height-slider"
+                        min={30}
+                        max={150}
+                        class={[
+                            'accent-tree-700 w-1/2',
+                            (!postItStatus.freeRange || !postItStatus.separateDimensions) &&
+                                'hidden'
+                        ]}
+                        bind:value={postItFreeRange.height}
+                        title={m.setHeight()}
+                    />
+                </div>
+            {:else if menu.state === 'info' || (menu.state === '' && menu.lastState === 'info')}
+                <p class="pb-1.5">
+                    {m.printScreenInfo1()}
+                    <Kbd>Ctrl</Kbd> + <Kbd>P</Kbd>
+                    {m.printScreenInfo2()}
+                </p>
+            {/if}
+        </form>
+    </div>
+{/snippet}
+
 <style>
     .title-grid {
         display: grid;
@@ -232,6 +267,6 @@
         align-items: start;
 
         gap: var(--spacing-padding-small);
-        grid-template-rows: 0.4fr var(--options-row-height);
+        grid-template-rows: min-content var(--options-row-height);
     }
 </style>
